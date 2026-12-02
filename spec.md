@@ -1,134 +1,90 @@
-# Recurring Payments Feature Specification
+Overview
+The recurring payments feature enables users to set up automatic, periodic transfers of funds to designated payees. Users can define the amount, frequency, start date, end condition, and optional notifications. The system will process these payments automatically according to the schedule, handling retries, failures, and compliance with regulatory limits.
 
-## Overview
-The Recurring Payments feature enables customers to schedule automatic, periodic payments for subscriptions, services, or recurring purchases. The system will securely store payment details, manage billing cycles, handle retries on failure, and provide administrative tools for monitoring and managing recurring transactions.
+User Stories
+1. As a registered user, I want to create a recurring payment so that I don’t have to manually initiate the same transaction each month.
+2. As a user, I want to specify the frequency (daily, weekly, monthly, yearly) of a recurring payment so that it matches my billing cycles.
+3. As a user, I want to set a start date and optional end date or number of occurrences for a recurring payment so that it runs only for the desired period.
+4. As a user, I want to receive email or in‑app notifications before each scheduled payment and after it succeeds or fails.
+5. As a user, I want to view, edit, pause, or cancel any of my active recurring payments at any time.
+6. As an admin, I want to audit all recurring payment schedules and their execution logs for compliance and support purposes.
 
-## Goals
-- Allow users to create, modify, and cancel recurring payment plans.
-- Automate billing on a configurable schedule (daily, weekly, monthly, yearly).
-- Ensure compliance with PCI DSS and local regulations.
-- Provide transparent reporting and notifications for both users and administrators.
+Functional Requirements
+- FR1: Provide an API endpoint to create a recurring payment schedule with parameters: payee_id, amount, currency, frequency, start_date, end_date or occurrences, notification_preferences.
+- FR2: Validate that the user has sufficient balance or a valid funding source before scheduling.
+- FR3: Store recurring payment definitions in a persistent datastore with status (active, paused, cancelled, completed).
+- FR4: Execute scheduled payments automatically using a background job scheduler (e.g., cron, Celery beat) respecting the defined frequency.
+- FR5: Implement retry logic for failed executions with exponential back‑off up to a configurable maximum attempts.
+- FR6: Generate and send notifications (email/in‑app) before execution (configurable lead time) and after execution (success or failure).
+- FR7: Provide API endpoints to list, retrieve, update (amount, frequency, dates, notifications), pause, resume, and cancel recurring payments.
+- FR8: Ensure that modifications to a schedule take effect from the next scheduled execution, not retroactively.
+- FR9: Log each execution attempt with timestamp, status, transaction ID, and error details if any.
+- FR10: Enforce regulatory limits (e.g., maximum amount per period) and flag violations.
 
-## User Stories
+Non-Functional Requirements
+- NFR1: Availability – The scheduling service must be highly available (99.9% uptime) to avoid missed payments.
+- NFR2: Scalability – Must handle up to 10,000 concurrent recurring schedules per second during peak billing cycles.
+- NFR3: Security – All data in transit must be encrypted (TLS 1.2+). Sensitive fields (e.g., payment credentials) must be stored encrypted at rest.
+- NFR4: Auditing – All changes to schedules must be immutable and auditable with user ID, timestamp, and change details.
+- NFR5: Performance – Execution of a scheduled payment should complete within 2 seconds under normal load.
+- NFR6: Reliability – Retry mechanism must guarantee at least 3 successful attempts before marking a payment as failed.
+- NFR7: Compliance – Must comply with PCI DSS and local financial regulations for automated transfers.
 
-### As a Customer
-- I can select a recurring payment option during checkout.
-- I can choose the billing frequency and start date.
-- I can view, edit, or cancel my active recurring payments from my account dashboard.
-- I receive email notifications before each scheduled charge and after a successful or failed payment.
+API Design
+Base URL: /api/v1/recurring-payments
 
-### As an Administrator
-- I can view a list of all active recurring payment plans.
-- I can manually trigger a billing run or retry failed payments.
-- I can generate reports on recurring revenue, churn, and payment success rates.
-- I can configure global settings such as default retry attempts, grace periods, and supported currencies.
+POST /  
+Creates a new recurring payment schedule.
+Request Body:
+{
+  "payee_id": "string",
+  "amount": "decimal",
+  "currency": "ISO 4217 code",
+  "frequency": "DAILY|WEEKLY|MONTHLY|YEARLY",
+  "interval": "integer (optional, default 1)",
+  "start_date": "ISO 8601 date",
+  "end_date": "ISO 8601 date (optional)",
+  "occurrences": "integer (optional)",
+  "notification_preferences": {
+    "pre_payment_minutes": "integer",
+    "channel": ["EMAIL","IN_APP"]
+  }
+}
+Response: 201 Created with schedule ID and details.
 
-## Acceptance Criteria
+GET /  
+Lists all recurring payment schedules for the authenticated user.
+Query Parameters: status (optional), page, page_size.
+Response: 200 OK with paginated list.
 
-1. **Creation**
-   - The system accepts payment method details (card token or bank account token) and stores them securely.
-   - Users can specify amount, currency, frequency, start date, and optional end date.
-   - A confirmation email is sent after successful creation.
+GET /{schedule_id}  
+Retrieves a specific schedule.
+Response: 200 OK with schedule details.
 
-2. **Billing Execution**
-   - A scheduled job runs at the appropriate interval and attempts to charge each due payment.
-   - Successful charges generate a receipt and update the payment status to *Paid*.
-   - Failed charges trigger a retry policy (up to three attempts with exponential back‑off) and update status to *Failed*.
+PUT /{schedule_id}  
+Updates mutable fields of a schedule (amount, frequency, dates, notifications).
+Response: 200 OK with updated schedule.
 
-3. **Modification**
-   - Users can change amount, frequency, or payment method before the next billing date.
-   - Changes are reflected in the next scheduled charge only.
+PATCH /{schedule_id}/pause  
+Pauses an active schedule.
+Response: 200 OK.
 
-4. **Cancellation**
-   - Users can cancel a recurring plan at any time.
-   - Cancellation takes effect immediately; no further charges are attempted.
-   - A cancellation confirmation email is sent.
+PATCH /{schedule_id}/resume  
+Resumes a paused schedule.
+Response: 200 OK.
 
-5. **Notifications**
-   - Reminder email is sent 24 hours before each scheduled charge.
-   - Success email is sent immediately after a successful charge.
-   - Failure email is sent after the final retry attempt.
+DELETE /{schedule_id}  
+Cancels a schedule permanently.
+Response: 204 No Content.
 
-6. **Reporting**
-   - Admin dashboard displays total recurring revenue, active plans, churn rate, and failure rate.
-   - Exportable CSV reports are available for a selectable date range.
+GET /{schedule_id}/executions  
+Returns execution history for the schedule.
+Response: 200 OK with list of execution records (timestamp, status, transaction_id, error_message).
 
-## Workflow Diagram (textual)
-
-1. User selects recurring option → 2. Front‑end sends request to **CreateRecurringPlan** endpoint → 3. Service validates input, tokenizes payment method, stores plan → 4. Confirmation email sent.  
-5. Scheduler triggers **ProcessDuePayments** → 6. For each due plan, attempt charge via payment gateway → 7a. Success → update status, send receipt → 7b. Failure → apply retry policy, update status, send failure notification if final attempt fails.
-
-## Data Model
-
-- **RecurringPlan**
-  - `id` (UUID)
-  - `user_id` (foreign key)
-  - `payment_method_token` (string)
-  - `amount` (decimal)
-  - `currency` (string)
-  - `frequency` (enum: daily, weekly, monthly, yearly)
-  - `start_date` (date)
-  - `end_date` (date, nullable)
-  - `next_charge_date` (date)
-  - `status` (enum: active, cancelled, paused)
-  - `created_at`, `updated_at`
-
-- **RecurringPayment**
-  - `id` (UUID)
-  - `plan_id` (foreign key)
-  - `charge_date` (date)
-  - `amount` (decimal)
-  - `currency` (string)
-  - `gateway_transaction_id` (string)
-  - `status` (enum: pending, paid, failed)
-  - `attempt_number` (integer)
-  - `created_at`, `updated_at`
-
-## API Endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | /api/v1/recurring-plans | Create a new recurring payment plan |
-| GET | /api/v1/recurring-plans/{id} | Retrieve details of a specific plan |
-| PATCH | /api/v1/recurring-plans/{id} | Update plan parameters (amount, frequency, payment method) |
-| DELETE | /api/v1/recurring-plans/{id} | Cancel a recurring plan |
-| GET | /api/v1/recurring-plans | List all plans for the authenticated user |
-| GET | /api/v1/admin/recurring-plans | Admin view of all active plans (requires admin role) |
-| POST | /api/v1/admin/recurring-plans/{id}/retry | Manually trigger a retry for a failed payment |
-
-All endpoints require authentication via JWT. Admin endpoints require the `admin` role.
-
-## Security Considerations
-
-- Payment method data is never stored in plain text; only tokenized references from the payment gateway are persisted.
-- All API traffic uses TLS 1.2+.
-- Access controls enforce that users can only manage their own plans.
-- Audit logs record creation, modification, and cancellation events with timestamps and user IDs.
-- Rate limiting applied to billing endpoints to prevent abuse.
-
-## Edge Cases & Error Handling
-
-- **Insufficient Funds**: Mark payment as failed, schedule retry according to policy, notify user after final attempt.
-- **Expired Card**: Detect expiration during retry, mark plan as *paused*, notify user to update payment method.
-- **Timezone Differences**: Store dates in UTC; convert to user’s local timezone for notifications.
-- **Plan Overlap**: Prevent creation of multiple active plans with identical frequency and start date for the same product/service.
-- **System Downtime**: Scheduler records missed runs and processes them on next successful execution to avoid missed charges.
-
-## Non‑Functional Requirements
-
-- **Scalability**: Billing scheduler must handle up to 100,000 concurrent active plans with horizontal scaling.
-- **Reliability**: Achieve 99.9% successful charge rate; implement idempotent charge operations.
-- **Performance**: Billing job should complete within 30 minutes for the maximum expected load.
-- **Compliance**: Meet PCI DSS Level 1 requirements; support GDPR data deletion requests for stored tokens.
-
-## Release Checklist
-
-- [ ] Implement data model migrations.
-- [ ] Develop API endpoints with validation and authentication.
-- [ ] Integrate with chosen payment gateway (e.g., Stripe, Braintree).
-- [ ] Build scheduler service with retry logic.
-- [ ] Create email templates for reminders, receipts, and failure notices.
-- [ ] Add admin dashboard widgets for reporting.
-- [ ] Write unit, integration, and end‑to‑end tests covering all user stories.
-- [ ] Conduct security review and penetration testing.
-- [ ] Deploy to staging, perform load testing, then promote to production.
+Error Responses
+- 400 Bad Request – validation errors.
+- 401 Unauthorized – authentication required.
+- 403 Forbidden – user lacks permission.
+- 404 Not Found – schedule does not exist.
+- 409 Conflict – schedule modification conflicts (e.g., trying to edit a completed schedule).
+- 429 Too Many Requests – rate limiting.
