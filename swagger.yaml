@@ -1,0 +1,145 @@
+openapi: 3.0.3
+info:
+  title: Kanban Task Management API
+  version: 1.0.0
+  description: API for managing tasks in the Kanban board as defined in Jira ticket KAN-69.
+servers:
+  - url: https://api.example.com/v1
+paths:
+  /tasks:
+    get:
+      summary: Retrieve a list of tasks
+      operationId: listTasks
+      responses:
+        '200':
+          description: A JSON array of task objects
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Task'
+    post:
+      summary: Create a new task
+      operationId: createTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewTask'
+      responses:
+        '201':
+          description: Task created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+  /tasks/{taskId}:
+    parameters:
+      - name: taskId
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Unique identifier of the task
+    get:
+      summary: Retrieve a task by ID
+      operationId: getTask
+      responses:
+        '200':
+          description: Task object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '404':
+          description: Task not found
+    put:
+      summary: Update an existing task
+      operationId: updateTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTask'
+      responses:
+        '200':
+          description: Updated task
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '404':
+          description: Task not found
+    delete:
+      summary: Delete a task
+      operationId: deleteTask
+      responses:
+        '204':
+          description: Task deleted
+        '404':
+          description: Task not found
+components:
+  schemas:
+    Task:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "123e4567-e89b-12d3-a456-426614174000"
+        title:
+          type: string
+          example: "Implement login feature"
+        description:
+          type: string
+          example: "Create login page and authentication flow"
+        status:
+          type: string
+          enum: [todo, in_progress, done]
+          example: "todo"
+        assignee:
+          type: string
+          example: "jane.doe@example.com"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2023-09-01T12:34:56Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2023-09-02T08:15:30Z"
+      required:
+        - id
+        - title
+        - status
+        - createdAt
+    NewTask:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        assignee:
+          type: string
+        status:
+          type: string
+          enum: [todo, in_progress, done]
+          default: todo
+      required:
+        - title
+    UpdateTask:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        assignee:
+          type: string
+        status:
+          type: string
+          enum: [todo, in_progress, done]
+      required: []
